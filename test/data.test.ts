@@ -170,3 +170,21 @@ test("readCsv refuses a file over 32MB without parsing it", () => {
 	writeFileSync(path, Buffer.alloc(MAX_DATA_BYTES + 1, 0x61));
 	assert.throws(() => readCsv({ $csv: path }), new RegExp(`larger than ${MAX_DATA_BYTES} bytes`));
 });
+
+test("csvArgs defaults y to the column after x, not the last column", () => {
+	const wide = write("wide.csv", "a,b,c\n1,2,3\n4,5,6\n");
+	const spec = expandDataRefs({ calls: [["plot", [{ $csv: wide, x: "a" }]]] });
+	const [fn, args] = spec.calls[0] as [string, unknown[]];
+	assert.equal(fn, "plot");
+	const [xs, ys] = args as [unknown, unknown];
+	assert.deepEqual(xs, [1, 4]); // column a
+	assert.deepEqual(ys, [2, 5]); // column b — the one after x, not the last (c)
+});
+
+test("csvArgs throws when x is the last column and y is not named", () => {
+	const two = write("two.csv", "a,b\n1,2\n");
+	assert.throws(
+		() => expandDataRefs({ calls: [["plot", [{ $csv: two, x: "b" }]]] }),
+		/nothing to plot it against/,
+	);
+});

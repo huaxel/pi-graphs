@@ -248,8 +248,17 @@ function csvArgs(ref: CsvRef, options: DataRefOptions): unknown[] {
 	if (ref.x === undefined && y === undefined) {
 		return table.columns.length === 1 ? [table.columns[0]] : [table.columns[0], table.columns[1]];
 	}
-	const x = ref.x === undefined ? table.columns[0] : columnOf(ref, table, ref.x, "$csv x");
-	if (y === undefined) return [x, table.columns[table.columns.length - 1]];
+	const xIndex = ref.x === undefined ? 0 : columnIndexOf(ref, table, ref.x, "$csv x");
+	const x = table.columns[xIndex];
+	if (y === undefined) {
+		const yColumn = table.columns[xIndex + 1];
+		if (yColumn === undefined) {
+			throw new MplSpecError(
+				`{$csv} x is the last column of ${ref.$csv}, so there is nothing to plot it against; pass y (a column name or index)`,
+			);
+		}
+		return [x, yColumn];
+	}
 	return [x, columnOf(ref, table, y[0] as string | number, "$csv y")];
 }
 
