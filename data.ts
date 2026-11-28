@@ -206,13 +206,27 @@ export function readCsv(ref: CsvRef, options: DataRefOptions = {}): CsvTable {
 }
 
 function columnOf(ref: CsvRef, table: CsvTable, spec: string | number, role: string): unknown {
-	if (typeof spec === "number" && !Number.isInteger(spec)) {
-		throw new MplSpecError(`${role} ${JSON.stringify(spec)} is not a whole column index`);
+	return table.columns[columnIndexOf(ref, table, spec, role)];
+}
+
+function columnIndexOf(ref: CsvRef, table: CsvTable, spec: string | number, role: string): number {
+	if (typeof spec === "number") {
+		if (!Number.isInteger(spec)) {
+			throw new MplSpecError(`${role} ${JSON.stringify(spec)} is not a whole column index`);
+		}
+		const index = spec;
+		if (index < 0 || index >= table.columns.length) {
+			const available = table.names.length > 0 ? table.names.join(", ") : `${table.columns.length} unnamed column(s)`;
+			throw new MplSpecError(`${role} ${JSON.stringify(spec)} is not in ${ref.$csv} (columns: ${available})`);
+		}
+		return index;
 	}
-	const index = typeof spec === "number" ? spec : table.names.indexOf(spec);
-	if (index >= 0 && index < table.columns.length) return table.columns[index];
-	const available = table.names.length > 0 ? table.names.join(", ") : `${table.columns.length} unnamed column(s)`;
-	throw new MplSpecError(`${role} ${JSON.stringify(spec)} is not in ${ref.$csv} (columns: ${available})`);
+	const index = table.names.indexOf(spec);
+	if (index < 0) {
+		const available = table.names.length > 0 ? table.names.join(", ") : `${table.columns.length} unnamed column(s)`;
+		throw new MplSpecError(`${role} ${JSON.stringify(spec)} is not in ${ref.$csv} (columns: ${available})`);
+	}
+	return index;
 }
 
 /** A CSV argument expands to [x, y] for one series, or to a single column when `column` is given. */
