@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -62,6 +62,29 @@ test("limits stop runaway specs before rendering", () => {
 	assert.throws(() => renderChart({ calls: many }, dir), /exceeds the 250-call limit/);
 	const wide = [["plot", [Array.from({ length: 100 }, (_, i) => i), Array.from({ length: MPL_LIMITS.points + 1 }, (_, i) => i)]]] as never;
 	assert.throws(() => renderChart({ calls: wide }, dir), /data points exceeds/);
+});
+
+test("a raster past the pixel budget is refused before it allocates", () => {
+	// 60x40in at scale 4 is 24000x16000 px: the RGBA buffer alone would be ~1.5 GB.
+	assert.throws(() => renderChart({ name: "huge", calls, rc: { "figure.figsize": [60, 40] }, scale: 4 }, dir), /pixel limit/);
+	const small = renderChart({ name: "small", calls, rc: { "figure.figsize": [9, 4] }, scale: 4 }, dir);
+	assert.ok(small.png, "a normal figure still renders at the largest scale");
+});
+
+test("a grid past the Axes budget is refused", () => {
+	assert.throws(() => renderChart({ name: "grid", calls: [], grid: { rows: 40, cols: 40 } }, dir), /Axes limit/);
+	assert.ok(renderChart({ name: "grid", calls: [], grid: { rows: 2, cols: 2 } }, dir).png);
+});
+
+test('format "both" draws the png again when only the svg survived', () => {
+	const first = renderChart({ name: "both", calls, format: "both" }, dir);
+	assert.ok(first.png && first.svgPath);
+	rmSync(first.pngPath as string);
+	const second = renderChart({ name: "both", calls, format: "both" }, dir);
+	assert.equal(second.pngPath, first.pngPath);
+	assert.ok(second.png, "the deleted png is rendered again, not skipped");
+	assert.deepEqual(Buffer.from(second.png), Buffer.from(first.png));
+	assert.ok(existsSync(second.svgPath as string));
 });
 
 test("withSavedSpec reloads a saved chart and applies overrides", () => {

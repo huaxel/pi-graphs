@@ -9,8 +9,8 @@ import { sidecar } from "mpl/annotate";
 import { allColormaps } from "mpl/colormaps/all";
 import { allColormapRgba } from "mpl/colormaps/all.rgba";
 import { allFonts } from "mpl/fonts/all";
-import { assertWithinBudget, buildFigure, type MplCall, type MplGrid } from "./replay.ts";
-import { expandDataRefs, type DataRefOptions } from "./data.ts";
+import { assertRasterWithinBudget, assertWithinBudget, buildFigure, type MplCall, type MplGrid } from "./replay.ts";
+import { absolutizeDataRefs, expandDataRefs, type DataRefOptions } from "./data.ts";
 
 registerFonts(...allFonts);
 // Enables fig.toSVG({ interactive: true }): each Axes carries a JSON sidecar of its artists.
@@ -93,9 +93,41 @@ function slugOf(name: string | undefined): string {
 	return (name ?? "chart").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[.-]+|-+$/g, "").slice(0, 60) || "chart";
 }
 
+/** mpl's own version: its pixels are the contract, so a new mpl must draw a new file. */
+const MPL_VERSION = ((): string => {
+	try {
+		const manifest = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve("mpl/package.json")), "utf8")) as { version?: unknown };
+		return String(manifest.version ?? "");
+	} catch {
+		return "";
+	}
+})();
+
+/** JSON with non-finite numbers and -0 as their own tokens; JSON.stringify writes NaN as null. */
+function canonicalJson(value: unknown): string {
+	return JSON.stringify(value, (_key, item: unknown) => {
+		if (typeof item !== "number") return item;
+		if (Number.isFinite(item) && !Object.is(item, -0)) return item;
+		return { $number: Object.is(item, -0) ? "-0" : String(item) };
+	});
+}
+
 /** Stable digest of everything that changes pixels, so identical specs reuse one file. */
 function specDigest(spec: MplRenderInput, theme: string, scale: number, format: string): string {
-	const canonical = JSON.stringify({ calls: spec.calls, theme, scale, format, rc: spec.rc ?? {}, grid: spec.grid ?? null, tight: spec.tight_layout ?? null, palette: spec.palette ?? null, interactive: spec.interactive ?? null });
+	const canonical = canonicalJson({
+		calls: spec.calls,
+		theme,
+		// The resolved style, not just its name: editing a .mplstyle must change the file too.
+		style: resolveThemeStyle(theme),
+		mpl: MPL_VERSION,
+		scale,
+		format,
+		rc: spec.rc ?? {},
+		grid: spec.grid ?? null,
+		tight: spec.tight_layout ?? null,
+		palette: spec.palette ?? null,
+		interactive: spec.interactive ?? null,
+	});
 	return createHash("sha256").update(canonical).digest("hex").slice(0, 10);
 }
 
@@ -210,13 +242,14 @@ export function renderChart(input: MplRenderInput, outDir = defaultChartDir(), d
 	if (present(htmlPath) && pngPath === undefined && svgPath === undefined) {
 		return { htmlPath, specPath: existsSync(specPath) ? specPath : undefined, theme };
 	}
-	if (present(svgPath) && svgPath) {
-		const svg = readFileSync(svgPath, "utf8");
-		const page = htmlPath ? readFileSync(htmlPath as string, "utf8") : undefined;
-		return { svgPath, ...(page ? { htmlPath } : {}), specPath: existsSync(specPath) ? specPath : undefined, theme };
+	// Only an svg-only render can be reused from its SVG. A "both" render with the PNG gone (pruned,
+	// or deleted by hand) falls through and draws it again instead of returning no pixels at all.
+	if (svgPath && pngPath === undefined && present(svgPath)) {
+		return { svgPath, specPath: existsSync(specPath) ? specPath : undefined, theme };
 	}
 
 	const fig = buildFigure({ style: resolveThemeStyle(theme), rc, grid: spec.grid, calls: spec.calls });
+	if (pngPath) assertRasterWithinBudget(fig, scale);
 	const laidOut = spec.calls.some((c) => c[0] === "fig.tight_layout" || c[0] === "fig.subplots_adjust");
 	if (spec.tight_layout ?? !laidOut) fig.tight_layout();
 
@@ -230,6 +263,8 @@ export function renderChart(input: MplRenderInput, outDir = defaultChartDir(), d
 		writeFileSync(htmlPath, htmlPage(pageSvg, spec.name ?? "chart", pageBackground(pageSvg, rc), interactive ? interactiveClient() : undefined));
 	}
 	// The spec as written (data references and all) so a later render can reproduce or restyle it.
-	writeFileSync(specPath, `${JSON.stringify({ ...input, renderedAt: new Date().toISOString() }, null, 2)}\n`);
+	// Data paths are stored absolute: a `from` re-render runs from another directory.
+	const saved = absolutizeDataRefs(input, dataOptions);
+	writeFileSync(specPath, `${JSON.stringify({ ...saved, renderedAt: new Date().toISOString() }, null, 2)}\n`);
 	return { png, pngPath, svgPath, htmlPath, specPath, theme, ...(png ? pngSize(png) : {}) };
 }

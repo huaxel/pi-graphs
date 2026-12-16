@@ -112,10 +112,12 @@ await tools.mpl_render({ from: "~/.pi/agent/work/charts/2026-11-21/latency-4e1cb
 ```
 
 `$csv` and `$json` references are re-read on every render, so a re-rendered chart reflects the current
-file contents. Pass `calls` directly to pin the numbers.
+file contents. Their paths are saved absolute, so a re-render works from any directory. Pass `calls`
+directly to pin the numbers.
 
-Limits: 250 calls and 400k data points per chart, and `scale` between 0.25 and 4. These stop a runaway
-spec from blocking the session.
+Limits: 250 calls and 400k data points per chart, 256 Axes in a grid, a 40-megapixel raster
+(`figure.figsize` x dpi x `scale`, so a 60x40in figure at `scale` 4 is refused before it allocates),
+and `scale` between 0.25 and 4. These stop a runaway spec from blocking the session.
 
 ### Terminal charts
 

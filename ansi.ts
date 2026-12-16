@@ -12,7 +12,8 @@ export interface AnsiRenderInput {
 	readonly calls: readonly MplCall[];
 	readonly rc?: Readonly<Record<string, unknown>>;
 	readonly grid?: MplGrid;
-	readonly style?: string;
+	/** A bundled style name, .mplstyle text, or an rc object; "default" is the empty list. */
+	readonly style?: unknown;
 	/** Terminal columns, default 78. */
 	readonly cols?: number;
 	/** Emit colour escapes; false returns the same glyphs unstyled. Default true. */

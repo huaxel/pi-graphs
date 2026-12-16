@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+- `format: "both"` draws the PNG again when only the SVG survived a prune, instead of returning no
+  pixels at all.
+- A saved spec stores `$csv` and `$json` paths absolute, so `from` finds its data from any directory.
+- The file fingerprint covers the resolved style text and mpl's own version, and tells `NaN`, the
+  infinities, and `-0` apart from `null`. Charts drawn before this change keep their files; their next
+  render writes a new name.
+
+**Limits**
+- A raster past 40 megapixels (`figure.figsize` x dpi x `scale`) is refused before it allocates, and a
+  grid past 256 Axes is refused before it is built.
+
+**Tool**
+- `mpl_render`'s output schema declares the `text`, `cols`, and `rows` that `format: "ansi"` returns,
+  and the instructions say so.
+
 ## 0.1.0 — 2026-11-23
 
 First release. `mpl_render` draws matplotlib-style charts from a JSON call list through

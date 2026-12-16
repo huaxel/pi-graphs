@@ -138,7 +138,7 @@ function unknownMethod(fn: string): MplSpecError {	return new MplSpecError(
 }
 
 /** Ceilings that keep one call from blocking the session. */
-export const MPL_LIMITS = { calls: 250, points: 400_000 } as const;
+export const MPL_LIMITS = { calls: 250, points: 400_000, axes: 256, pixels: 40_000_000 } as const;
 
 function countPoints(calls: readonly unknown[]): number {
 	let total = 0;
@@ -164,6 +164,19 @@ export function assertWithinBudget(calls: readonly unknown[]): void {
 	if (points > MPL_LIMITS.points) throw new Error(`${points} data points exceeds the ${MPL_LIMITS.points}-point limit`);
 }
 
+/**
+ * Rejects a raster past the pixel budget. The PNG is an RGBA8 buffer, so area is what allocates:
+ * a 60x40in figure at scale 4 is 24000x16000 px, one and a half gigabytes, in a single call.
+ */
+export function assertRasterWithinBudget(figure: { readonly widthIn: number; readonly heightIn: number; readonly dpi: number }, scale: number): void {
+	const width = Math.round(figure.widthIn * figure.dpi * scale);
+	const height = Math.round(figure.heightIn * figure.dpi * scale);
+	if (width * height <= MPL_LIMITS.pixels) return;
+	throw new MplSpecError(
+		`${width}x${height} px exceeds the ${MPL_LIMITS.pixels}-pixel limit; lower scale or rc["figure.figsize"] (${figure.widthIn}x${figure.heightIn} in at dpi ${figure.dpi}, scale ${scale})`,
+	);
+}
+
 /** Builds the Figure for a spec. Throws MplSpecError for spec mistakes and mpl's own errors for bad kwargs. */
 export function buildFigure(spec: MplFigureSpec): Figure {
 	const base = { style: spec.style, rc: spec.rc ?? {} };
@@ -171,6 +184,8 @@ export function buildFigure(spec: MplFigureSpec): Figure {
 	let axes: Axes[];
 	if (spec.grid) {
 		const { rows, cols, width_ratios, height_ratios, ...gridKw } = spec.grid;
+		const cells = rows * cols;
+		if (cells > MPL_LIMITS.axes) throw new MplSpecError(`grid ${rows}x${cols} is ${cells} Axes, over the ${MPL_LIMITS.axes}-Axes limit`);
 		const ratios = { ...(width_ratios && { width_ratios }), ...(height_ratios && { height_ratios }) };
 		const gridspec_kw = Object.keys(ratios).length > 0 ? { gridspec_kw: ratios } : {};
 		const [f, made] = subplots(rows, cols, { ...gridKw, ...gridspec_kw, ...base, squeeze: false } as never);

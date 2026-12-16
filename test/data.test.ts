@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { expandDataRefs, MAX_DATA_BYTES, readCsv } from "../data.ts";
+import { withSavedSpec } from "../index.ts";
 import { renderChart } from "../render.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "pi-mpl-data-"));
@@ -163,6 +164,17 @@ test("renderChart picks up a rewritten csv instead of reusing the png", () => {
 	writeFileSync(path, "x,y\n1,1000\n2,2000\n");
 	const second = renderChart({ name: "live", calls }, dir);
 	assert.notEqual(first.pngPath, second.pngPath);
+});
+
+test("the saved spec carries absolute data paths, so a re-render finds the file", () => {
+	write("rel.csv", "x,y\n1,2\n2,3\n");
+	const spec = { name: "abs", calls: [["plot", [{ $csv: "rel.csv", x: "x", y: "y" }]]] } as never;
+	const first = renderChart(spec, dir, { baseDir: dir });
+	const saved = JSON.parse(readFileSync(first.specPath as string, "utf8")) as { calls: [[string, [{ $csv: string }, ...unknown[]]]] };
+	assert.equal(saved.calls[0][1][0].$csv, join(dir, "rel.csv"));
+	// No baseDir here: a re-render from elsewhere resolves the stored absolute path.
+	const again = renderChart(withSavedSpec({ from: first.specPath as string }), dir);
+	assert.equal(again.pngPath, first.pngPath);
 });
 
 test("readCsv refuses a file over 32MB without parsing it", () => {

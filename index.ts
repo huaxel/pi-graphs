@@ -25,7 +25,7 @@ Spec: { calls, theme?, rc?, grid?, format?, scale?, name?, tight_layout? }
 - Values: {"$float": "nan"} is NaN. Kwarg {"$transform": "axes"} is ax.transAxes.
 - theme: omits to use active Pi theme colors on the "${MPL_DEFAULT_THEME}" layout (falling back to "${MPL_DEFAULT_THEME}"), or pass one of ${MPL_THEMES.length} styles: ${MPL_THEMES.join(", ")}. rc overrides keys, e.g. { "figure.figsize": [9, 4] }.
 - scale: PNG pixel multiplier from 0.25 to 4, default 2 (1440x840 at the default size); 3 for print.
-- format: "png" (default), "svg", "both", "html" (self-contained page with the chart inline, hover tooltips included), or "ansi" (a terminal chart: braille marks, real labels, no file; use it when the terminal cannot show images or the chart is pasted into text). "ansi" respects cols (default 78). Files land in ~/.pi/agent/work/charts/<date>/ and are named <slug>-<spec hash>, so an identical spec reuses its files. tight_layout runs unless the calls lay out the figure.
+- format: "png" (default), "svg", "both", "html" (self-contained page with the chart inline, hover tooltips included), or "ansi" (a terminal chart: braille marks, real labels, no file; use it when the terminal cannot show images or the chart is pasted into text). "ansi" respects cols (default 78) and returns the chart as r.text with its r.cols and r.rows. Files land in ~/.pi/agent/work/charts/<date>/ and are named <slug>-<spec hash>, so an identical spec reuses its files. tight_layout runs unless the calls lay out the figure.
 - interactive: html only, default true; inlines the mpl/interactive client so the page has a crosshair, nearest-point tooltips and legend toggles. false writes a static page.
 - palette: "theme" (default) uses the theme's series colours; "okabe-ito" or "tableau" swaps in a colour-blind-safe cycle. rc["axes.prop_cycle"] still wins.
 - from: path to a saved <stem>.json written next to every chart; re-renders that spec with any params you pass on top (theme, scale, format, name, rc, palette). Use it to restyle a chart for a document instead of rewriting the calls. Data references are re-read, so the chart picks up the current file contents.
@@ -89,6 +89,10 @@ export const mplRenderOutput = Type.Object({
 	svgPath: Type.Optional(Type.String()),
 	htmlPath: Type.Optional(Type.String()),
 	specPath: Type.Optional(Type.String()),
+	/** format "ansi": the chart as terminal lines, and the grid it was drawn for. */
+	text: Type.Optional(Type.String()),
+	cols: Type.Optional(Type.Number()),
+	rows: Type.Optional(Type.Number()),
 	error: Type.Optional(Type.String()),
 });
 
@@ -181,7 +185,7 @@ export function toMplRenderToolDefinition(outDir?: () => string): ToolDefinition
 				const injected = piThemeRc(ctx?.ui?.theme?.colors);
 				if (input.format === "ansi") {
 					const spec = expandDataRefs(input);
-					const chart = renderAnsiChart({ calls: spec.calls, rc: resolveRc(input, injected), grid: spec.grid, style: resolveThemeStyle(input.theme ?? MPL_DEFAULT_THEME) as string, cols: input.cols });
+					const chart = renderAnsiChart({ calls: spec.calls, rc: resolveRc(input, injected), grid: spec.grid, style: resolveThemeStyle(input.theme ?? MPL_DEFAULT_THEME), cols: input.cols });
 					return {
 						content: [{ type: "text" as const, text: chart.lines.join("\n") }],
 						structuredContent: { text: chart.plain.join("\n"), cols: chart.cols, rows: chart.rows } as never,
@@ -230,7 +234,12 @@ function pngBase64(path: string): string | undefined {
 		return undefined;
 	}
 	const cached = imageCache.get(path);
-	if (cached?.key === key) return cached.data;
+	if (cached?.key === key) {
+		// Map iterates in insertion order; re-inserting makes this entry the most recent.
+		imageCache.delete(path);
+		imageCache.set(path, cached);
+		return cached.data;
+	}
 	const data = readFileSync(path).toString("base64");
 	imageCache.set(path, { key, data });
 	if (imageCache.size > 32) imageCache.delete(imageCache.keys().next().value as string);

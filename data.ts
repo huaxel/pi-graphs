@@ -296,3 +296,20 @@ function expandCall(call: unknown, options: DataRefOptions): unknown {
 export function expandDataRefs<T extends { calls: readonly unknown[] }>(spec: T, options: DataRefOptions = {}): T {
 	return { ...spec, calls: spec.calls.map((call) => expandCall(call, options)) } as T;
 }
+
+/**
+ * Rewrites every {$csv} / {$json} path to an absolute one, `~` included. A saved spec is re-rendered
+ * later, possibly from another working directory, so it must not carry paths relative to this one.
+ */
+export function absolutizeDataRefs<T>(value: T, options: DataRefOptions = {}): T {
+	const walk = (v: unknown): unknown => {
+		if (Array.isArray(v)) return v.map(walk);
+		if (!isObject(v)) return v;
+		const out: Record<string, unknown> = {};
+		for (const [k, item] of Object.entries(v)) out[k] = walk(item);
+		if (isCsvRef(v)) out.$csv = resolvePath(v.$csv, options);
+		if (isJsonRef(v)) out.$json = resolvePath(v.$json, options);
+		return out;
+	};
+	return walk(value) as T;
+}
